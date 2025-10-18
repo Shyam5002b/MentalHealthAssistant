@@ -128,36 +128,39 @@ def analyze_wearable(
     pred_class_adjusted = rank_to_label[adjusted_rank]
 
     # --- Adjust probabilities in tandem with severity/category adjustment ---
-    # Base on a temperature scaling + class-specific boosting approach.
+    # Strategy: First boost the adjusted class significantly, then apply temperature
     # Choose defaults, allow explicit overrides
-    if proba_temperature is not None:
-        temperature = proba_temperature
-    else:
-        if adjust_strength == "strong":
-            temperature = 0.85  # sharpen
-        elif adjust_strength == "mild":
-            temperature = 0.95  # slightly sharpen
-        else:
-            temperature = 1.0
-
     if adjusted_class_boost is not None:
         boost_factor = adjusted_class_boost
     else:
         if adjust_strength == "strong":
-            boost_factor = 1.5  # emphasize adjusted class
+            boost_factor = 50.0  # very significantly emphasize adjusted class
         elif adjust_strength == "mild":
-            boost_factor = 1.2
+            boost_factor = 3.0  # moderately emphasize
         else:
             boost_factor = 1.0
 
-    proba_temp = _apply_temperature(pred_proba, temperature)
+    if proba_temperature is not None:
+        temperature = proba_temperature
+    else:
+        if adjust_strength == "strong":
+            temperature = 0.8  # sharpen after boosting
+        elif adjust_strength == "mild":
+            temperature = 0.9  # slightly sharpen
+        else:
+            temperature = 1.0
+
+    # First boost the adjusted class
     idx_adjusted = _CLASS_TO_INDEX.get(pred_class_adjusted, None)
     if idx_adjusted is not None:
-        proba_adjusted = _apply_class_boost(proba_temp, idx_adjusted, boost_factor)
+        proba_boosted = _apply_class_boost(pred_proba, idx_adjusted, boost_factor)
     else:
-        proba_adjusted = proba_temp
+        proba_boosted = pred_proba
+    
+    # Then apply temperature scaling to sharpen the boosted distribution
+    proba_adjusted = _apply_temperature(proba_boosted, temperature)
 
-    # Prepare probability dictionaries (percent scale) for transparency
+    # Prepare probability dictionaries (percent scale)
     raw_proba_dict = {cls: round(float(p) * 100, 1) for cls, p in zip(le.classes_, pred_proba)}
     proba_dict = {cls: round(float(p) * 100, 1) for cls, p in zip(le.classes_, proba_adjusted)}
 
@@ -165,7 +168,7 @@ def analyze_wearable(
         "agent": "wearable_agent",
         "predicted_category": pred_class_adjusted,
         "probabilities": proba_dict,
-        #"raw_probabilities": raw_proba_dict
+        "_raw_probabilities": raw_proba_dict  # Internal use only, prefixed with underscore
     }
 
 # Example usage:
@@ -178,7 +181,10 @@ if __name__ == "__main__":
         'daily_steps': 2000,
         'daily_calories': 1400
     }
-    # Example with explicit probability controls:
-    # - Slightly sharpen distribution and boost the adjusted class
-    result = analyze_wearable(sample_data, proba_temperature=0.9, adjusted_class_boost=1.3)
-    print(result)
+    # Use automatic probability adjustment based on detected extremes
+    # (or pass proba_temperature and adjusted_class_boost to override)
+    result = analyze_wearable(sample_data)
+    
+    # Display as formatted JSON
+    import json
+    print(json.dumps(result, indent=2))

@@ -26,6 +26,7 @@ def analyze_text(text: str):
 
 # === Local test (only runs if you execute this file directly) ===
 if __name__ == "__main__":
+    import json
     sample = "I am tired of everything and feel hopeless."
     output = analyze_text(sample)
-    print(output)
+    print(json.dumps(output, indent=2))
