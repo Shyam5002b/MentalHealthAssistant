@@ -78,7 +78,8 @@ def fuse_agents():
     wearable_result = analyze_wearable(wearable_input)
 
     # === Step 2: Numeric fusion ===
-    text_sev = severity_map.get(text_result["label"].lower(), 0.5)
+    # Strip padding from text label before lookup
+    text_sev = severity_map.get(text_result["label"].strip().lower(), 0.5)
     wearable_sev = severity_map.get(wearable_result["predicted_category"], 0.5)
     fused_risk = 0.7 * text_sev + 0.3 * wearable_sev
 

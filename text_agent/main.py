@@ -18,9 +18,12 @@ def analyze_text(text: str):
     Returns the predicted label and confidence score.
     """                                 
     result = nlp(text)[0]  # [{'label': 'depression', 'score': 0.85}]
+    # Pad label to 10 characters for uniform JSONL storage
+    # Labels: normal(6), anxiety(7), suicidal(8), depression(10)
+    label_padded = result["label"].ljust(10)
     return {
         "agent": "text_agent",
-        "label": result["label"],
+        "label": label_padded,
         "score": round(result["score"], 3)
     }
 

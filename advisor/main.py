@@ -75,10 +75,10 @@ def pretty_print(latest: dict) -> None:
         
         # Main assessment table - single row format
         table = Table(title="Latest Assessment", show_header=True, header_style="bold magenta")
-        table.add_column("Timestamp", style="cyan")
-        table.add_column("Status", style="bold yellow")
-        table.add_column("Risk Score", justify="right", style="bold red")
-        table.add_column("Detected Emotion", style="green")
+        table.add_column("Timestamp", style="cyan", width=21)
+        table.add_column("Status", style="bold yellow", width=15)
+        table.add_column("Risk Score", justify="right", style="bold red", width=10)
+        table.add_column("Detected Emotion", style="green", width=16)
 
         table.add_row(str(timestamp), status, str(risk), label)
         
