@@ -1,0 +1,184 @@
+# wearable_agent/main.py
+import numpy as np
+import pandas as pd
+import joblib
+from pathlib import Path
+from typing import Optional
+
+# Load model files relative to this module's directory
+_BASE_DIR = Path(__file__).resolve().parent
+
+def _load_model_file(name: str):
+    path = _BASE_DIR / name
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Required model file not found: {path}\n"
+            "Put the model files (stress_model_xgb.pkl, scaler.pkl, label_encoder.pkl) "
+            "inside the `wearable_agent` folder or update the path in the code."
+        )
+    return joblib.load(path)
+
+clf = _load_model_file('stress_model_xgb.pkl')
+scaler = _load_model_file('scaler.pkl')
+le = _load_model_file('label_encoder.pkl')
+
+severity_order = ["Low", "Mild", "Moderate", "High"]
+label_to_rank = {label: i for i, label in enumerate(severity_order)}
+rank_to_label = {i: label for i, label in enumerate(severity_order)}
+
+# Map label names to their index within the label encoder's class order
+_CLASS_TO_INDEX = {label: i for i, label in enumerate(le.classes_)}
+
+def _apply_temperature(probs: np.ndarray, temperature: float = 1.0) -> np.ndarray:
+    """Temperature scaling on a probability vector without logits.
+
+    Since we don't have logits here, approximate by raising to a power and renormalizing:
+    p_i' = p_i ** (1/T) / sum_j p_j ** (1/T)
+
+    - T < 1.0 sharpens the distribution (more confident)
+    - T > 1.0 flattens the distribution (more uncertain)
+    """
+    if temperature is None or temperature <= 0:
+        # Guard against invalid temperatures; fall back to no-op
+        temperature = 1.0
+    if temperature == 1.0:
+        return probs.copy()
+    alpha = 1.0 / float(temperature)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        powered = np.power(np.clip(probs, 1e-12, 1.0), alpha)
+    total = powered.sum()
+    if not np.isfinite(total) or total <= 0:
+        return probs.copy()
+    return powered / total
+
+def _apply_class_boost(probs: np.ndarray, class_index: int, factor: float) -> np.ndarray:
+    """Boost one class probability by a factor and renormalize.
+
+    Args:
+        probs: shape (K,) probability vector summing to 1.
+        class_index: index to boost.
+        factor: > 0; 1.0 means no change.
+    """
+    if factor is None or factor <= 0:
+        factor = 1.0
+    if factor == 1.0:
+        return probs.copy()
+    boosted = probs.copy()
+    boosted[class_index] = boosted[class_index] * factor
+    s = boosted.sum()
+    if s <= 0 or not np.isfinite(s):
+        return probs.copy()
+    return boosted / s
+
+def analyze_wearable(
+    data: dict,
+    proba_temperature: Optional[float] = None,
+    adjusted_class_boost: Optional[float] = None,
+):
+    """Analyze wearable metrics and return stress category and probabilities.
+
+    Args:
+        data: Dict of input features with keys: 'avg_HR', 'avg_sleep_duration',
+              'avg_sleep_efficiency', 'avg_waso', 'daily_steps', 'daily_calories'.
+        proba_temperature: Optional temperature for probability scaling. If None,
+              an automatic temperature is chosen based on detected extremes.
+              T < 1 sharpens, T > 1 flattens, T == 1 is no-op.
+        adjusted_class_boost: Optional multiplicative boost for the adjusted class.
+              If None, an automatic factor is chosen based on detected extremes.
+
+    Returns:
+        Dict containing predicted_category, adjusted 'probabilities' (percent), and
+        'raw_probabilities' (percent) emitted by the classifier before adjustment.
+    """
+    df = pd.DataFrame([data])
+    
+    # Scale numerical features
+    numerical_features = ['avg_HR', 'avg_sleep_duration', 'avg_sleep_efficiency',
+                          'avg_waso', 'daily_steps', 'daily_calories']
+    df_scaled = scaler.transform(df[numerical_features])
+    
+    # Model prediction
+    pred_proba = clf.predict_proba(df_scaled)[0]
+    pred_num = np.argmax(pred_proba)
+    pred_class = le.inverse_transform([pred_num])[0]
+    
+    # Extreme condition adjustment
+    current_rank = label_to_rank[pred_class]
+    extreme_flags = [
+        df['avg_HR'].iloc[0] > 140,
+        df['avg_sleep_duration'].iloc[0] < 5,
+        df['avg_sleep_efficiency'].iloc[0] < 0.6,
+        df['avg_waso'].iloc[0] > 60
+    ]
+    extreme_count = sum(extreme_flags)
+    
+    if df['avg_HR'].iloc[0] > 150 or df['avg_sleep_duration'].iloc[0] < 4:
+        adjusted_rank = label_to_rank["High"]
+        adjust_strength = "strong"
+    elif extreme_count >= 2:
+        adjusted_rank = label_to_rank["High"]
+        adjust_strength = "strong"
+    elif extreme_count == 1:
+        adjusted_rank = min(current_rank + 1, max(label_to_rank.values()))
+        adjust_strength = "mild"
+    else:
+        adjusted_rank = current_rank
+        adjust_strength = "none"
+
+    pred_class_adjusted = rank_to_label[adjusted_rank]
+
+    # --- Adjust probabilities in tandem with severity/category adjustment ---
+    # Base on a temperature scaling + class-specific boosting approach.
+    # Choose defaults, allow explicit overrides
+    if proba_temperature is not None:
+        temperature = proba_temperature
+    else:
+        if adjust_strength == "strong":
+            temperature = 0.85  # sharpen
+        elif adjust_strength == "mild":
+            temperature = 0.95  # slightly sharpen
+        else:
+            temperature = 1.0
+
+    if adjusted_class_boost is not None:
+        boost_factor = adjusted_class_boost
+    else:
+        if adjust_strength == "strong":
+            boost_factor = 1.5  # emphasize adjusted class
+        elif adjust_strength == "mild":
+            boost_factor = 1.2
+        else:
+            boost_factor = 1.0
+
+    proba_temp = _apply_temperature(pred_proba, temperature)
+    idx_adjusted = _CLASS_TO_INDEX.get(pred_class_adjusted, None)
+    if idx_adjusted is not None:
+        proba_adjusted = _apply_class_boost(proba_temp, idx_adjusted, boost_factor)
+    else:
+        proba_adjusted = proba_temp
+
+    # Prepare probability dictionaries (percent scale) for transparency
+    raw_proba_dict = {cls: round(float(p) * 100, 1) for cls, p in zip(le.classes_, pred_proba)}
+    proba_dict = {cls: round(float(p) * 100, 1) for cls, p in zip(le.classes_, proba_adjusted)}
+
+    return {
+        "agent": "wearable_agent",
+        "predicted_category": pred_class_adjusted,
+        "probabilities": proba_dict,
+        #"raw_probabilities": raw_proba_dict
+    }
+
+# Example usage:
+if __name__ == "__main__":
+    sample_data = {
+        'avg_HR': 145,
+        'avg_sleep_duration': 4.5,
+        'avg_sleep_efficiency': 0.55,
+        'avg_waso': 70,
+        'daily_steps': 2000,
+        'daily_calories': 1400
+    }
+    # Example with explicit probability controls:
+    # - Slightly sharpen distribution and boost the adjusted class
+    result = analyze_wearable(sample_data, proba_temperature=0.9, adjusted_class_boost=1.3)
+    print(result)

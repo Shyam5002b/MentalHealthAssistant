@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg-info/
+.eggs/
+.build/
+.dist/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs and local data
+*.log
+*.jsonl
+results_log.jsonl
+
+# Model artifacts (keep out of Git; use LFS or releases if needed)
+*.pkl
+*.joblib
+*.safetensors
+*.bin
+*.onnx
+*.pt
+*.pth
+
+# Transformers cache
+.cache/
+.huggingface/
+
+# IDE/editor
+.vscode/
+.idea/
