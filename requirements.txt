@@ -1,0 +1,28 @@
+# Core ML and Data
+numpy==2.3.0
+pandas==2.3.0
+scikit-learn==1.6.1
+xgboost==3.0.2
+joblib==1.5.1
+scipy==1.15.3
+
+# NLP and Transformers
+transformers==4.56.1
+torch==2.8.0
+safetensors==0.6.2
+huggingface-hub==0.34.4
+tokenizers==0.22.0
+
+# CLI and Output
+rich==14.2.0
+
+# Misc
+python-dateutil==2.9.0.post0
+requests==2.32.5
+pyyaml==6.0.2
+
+# Only if you use YAML configs or logging
+# pyyaml==6.0.2
+
+# For advisor CLI (argparse is built-in for Python 3.0+)
+# argparse; python_version>="3.0"
