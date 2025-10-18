@@ -1,3 +1,4 @@
+
 # fusion_agent/main.py
 
 import json
@@ -17,7 +18,6 @@ severity_map = {
 }
 
 STORAGE_FILE = Path(__file__).resolve().parent / "results_log.jsonl"
-
 
 def show_results_info(tail: int = 20):
     """Print existence, path, size, number of records, and a short summary of the latest record.
@@ -63,27 +63,24 @@ def show_results_info(tail: int = 20):
 
     print(f"Latest summary -> Timestamp: {ts} | Status: {status} | Risk score: {risk}")
 
-def fuse_agents():
-    # === Step 1: Collect data ===
-    text_input = "I love myself"
+def fuse_agents_with_inputs(text_input, wearable_input):
+    """
+    Fuse the outputs of text_agent and wearable_agent given external inputs.
+    Args:
+        text_input (str): Input text for text_agent
+        wearable_input (dict): Input dict for wearable_agent
+    Returns:
+        dict: The combined fusion record
+    """
     text_result = analyze_text(text_input)
-
-    wearable_input = {
-        "avg_HR": 120, "avg_sleep_duration": 7,
-        "avg_sleep_efficiency": 0.8, "avg_waso": 50,
-        "daily_steps": 4000, "daily_calories": 1400
-    }
-    # You can override probabilities behavior by passing proba_temperature or adjusted_class_boost, e.g.:
-    # wearable_result = analyze_wearable(wearable_input, proba_temperature=0.9, adjusted_class_boost=1.3)
     wearable_result = analyze_wearable(wearable_input)
 
-    # === Step 2: Numeric fusion ===
-    # Strip padding from text label before lookup
+    # Numeric fusion
     text_sev = severity_map.get(text_result["label"].strip().lower(), 0.5)
     wearable_sev = severity_map.get(wearable_result["predicted_category"], 0.5)
     fused_risk = 0.7 * text_sev + 0.3 * wearable_sev
 
-    # === Step 3: Categorize ===
+    # Categorize
     if fused_risk >= 0.8:
         final_status = "High Risk"
     elif fused_risk >= 0.6:
@@ -93,7 +90,6 @@ def fuse_agents():
     else:
         final_status = "Low Risk"
 
-    # === Step 4: Build final record ===
     record = {
         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "text_agent_output": text_result,
@@ -105,7 +101,7 @@ def fuse_agents():
         }
     }
 
-    # === Step 5: Store in JSONL ===
+    # Store in JSONL
     STORAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
     with open(STORAGE_FILE, "a") as f:
         f.write(json.dumps(record) + "\n")
@@ -113,6 +109,16 @@ def fuse_agents():
     print("\n=== Final Combined Output ===")
     print(json.dumps(record, indent=2))
     return record
+
+def fuse_agents():
+    # Example default inputs
+    text_input = "I love myself"
+    wearable_input = {
+        "avg_HR": 120, "avg_sleep_duration": 7,
+        "avg_sleep_efficiency": 0.8, "avg_waso": 50,
+        "daily_steps": 4000, "daily_calories": 1400
+    }
+    return fuse_agents_with_inputs(text_input, wearable_input)
 
 if __name__ == "__main__":
     fuse_agents()
